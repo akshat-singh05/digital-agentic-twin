@@ -1,6 +1,8 @@
 """Phase K: the shared (Redis) rate-limit store and its fallback."""
 
 import os
+import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -91,6 +93,18 @@ def test_redis_outage_falls_back_to_the_memory_limiter(caplog):
 
     assert results[:3] == [0, 0, 0] and results[3] > 0         # still limited, nobody locked out
     assert "Redis unavailable" in caplog.text and caplog.text.count("Redis unavailable") == 1
+
+
+def test_the_first_outage_is_logged_even_just_after_boot(monkeypatch, caplog):
+    # time.monotonic() counts from boot on Linux: a new machine reads only a few seconds.
+    clock = SimpleNamespace(monotonic=lambda: 5.0, time=time.time)
+    monkeypatch.setattr(rate_limit, "time", clock)
+    rate_limit.set_redis_client(FakeRedis(fail=True))
+
+    with caplog.at_level("ERROR"):
+        _hits("/api/plans", 3)
+
+    assert caplog.text.count("Redis unavailable") == 1
 
 
 def test_pages_and_unlimited_settings_skip_the_store(monkeypatch):

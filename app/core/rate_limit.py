@@ -37,7 +37,7 @@ _lock = threading.Lock()
 
 _redis: Any = None
 _redis_url = ""
-_last_redis_warning = 0.0
+_last_redis_warning: Optional[float] = None     # None: never warned
 
 
 def _limit_for(path: str) -> Tuple[str, int]:
@@ -99,7 +99,8 @@ def _check_redis(client: Any, client_ip: str, bucket: str, limit: int) -> int:
 def _warn_redis_down(error: Exception) -> None:
     global _last_redis_warning
     now = time.monotonic()
-    if now - _last_redis_warning > 60:
+    # monotonic() may start near zero (time since boot), so "never" cannot be 0.
+    if _last_redis_warning is None or now - _last_redis_warning > 60:
         _last_redis_warning = now
         logger.error("Rate limiter: Redis unavailable (%s); using the in-memory limiter", error)
 
@@ -126,7 +127,7 @@ def check(client_ip: str, path: str) -> int:
 
 def reset() -> None:
     """Forget all recorded requests (tests)."""
-    global _redis, _redis_url
+    global _redis, _redis_url, _last_redis_warning
     with _lock:
         _hits.clear()
-    _redis, _redis_url = None, ""
+    _redis, _redis_url, _last_redis_warning = None, "", None
